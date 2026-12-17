@@ -7,12 +7,13 @@ Swift Package Library that wraps the [Lexin](http://lexin.nada.kth.se) dictionar
 | Component | Type | Purpose |
 |-----------|------|---------|
 | `Sources/CallDixio/Data.swift` | Data models | Codable structs for Lexin JSON response |
-| `Sources/CallDixio/WordViewModel.swift` | ViewModel | `ObservableObject` + Combine, fetches words from Lexin API |
+| `Sources/CallDixio/LexinClient.swift` | Client | `Sendable` struct, calls the Lexin API with `async/await` |
+| `Sources/CallDixio/WordViewModel.swift` | ViewModel | `@Observable` UI state on top of `LexinClient` |
 | `Tests/CallDixioTests/` | Unit tests | XCTest suite for `WordViewModel` |
 
 **Frameworks:** Foundation, Observation  
 **Platforms:** iOS 26+, macOS 26+  
-**Swift tools version:** 6.0  
+**Swift tools version:** 6.2  
 **Swift language mode:** 6 (strict concurrency: complete)  
 **External APIs:** Lexin API (KTH) — `https://lexin.nada.kth.se/lexin/service`
 
@@ -33,9 +34,9 @@ Swift Package Library that wraps the [Lexin](http://lexin.nada.kth.se) dictionar
 
 ```
 View (host app)
-  └── WordViewModel (@Published results)
-        └── fetchPosts(word:dir:)
-              └── URLSession.dataTask → Lexin API
+  └── WordViewModel (results, error)
+        └── LexinClient.search(word:direction:)
+              └── URLSession.data(from:) → Lexin API
                     └── JSONDecoder → LexinResponse → [LexinEntry] → results
 ```
 
@@ -45,8 +46,10 @@ View (host app)
 |--------|------|
 | `LexinResponse` | Root response (internal) — `status`, `result: [LexinEntry]?` |
 | `LexinEntry` | One dictionary entry — `value`, `type`, `variantID`, `baseLang`, `targetLang` |
-| `BaseLang` | Source language data — `phonetic`, `inflection`, `meaning`, `illustration`, `comment` |
-| `TargetLang` | Target language data — `translation`, `synonym`, `comment` |
+| `BaseLang` | Source language data — `phonetic`, `inflection`, `meaning`, `explanation`, `comment`, `usage`, `graminfo`, `alternate`, `antonym`, `example`, `idiom`, `compound`, `derivation`, `reference`, `illustration` |
+| `TargetLang` | Target language data — `translation`, `synonym`, `explanation`, `comment`, `example`, `idiom`, `compound`, `derivation` |
+| `Phrase` / `RelatedWord` | Examples and idioms / compounds and derivations, linked across languages by `id` |
+| `InflectionVariant` / `CrossReference` | Variant of an inflected form / pointer to another entry |
 | `Phonetic` | Audio file path + phonetic transcription |
 | `Inflection` | One inflected form of the word |
 | `Illustration` | Image reference for the word |
@@ -61,8 +64,9 @@ All `CodingKeys` use `UpperCamelCase` to match the Lexin JSON schema.
 var results: [LexinEntry] // populated after a successful fetch
 var error: LexinError?   // nil on success, typed error on failure
 
+init(client: LexinClient)
 init(session: URLSession = .shared)               // injectable for testing
-func fetchPosts(word: String, dir: String) async  // triggers a Lexin API call
+func fetchPosts(word: String, direction: LexinDirection) async  // triggers a Lexin API call
 ```
 
 `LexinError` cases:
@@ -78,16 +82,19 @@ func fetchPosts(word: String, dir: String) async  // triggers a Lexin API call
 Call from views using `Task { }` or `.task { }`:
 ```swift
 Button("Buscar") {
-    Task { await viewModel.fetchPosts(word: word, dir: "to") }
+    Task { await viewModel.fetchPosts(word: word, direction: .swedishToSpanish) }
 }
 ```
 
-**`dir` values:**
+**`LexinDirection` values:**
 
-| Value | Meaning |
-|-------|---------|
-| `"to"` | Search by Swedish base form |
-| *(other)* | Other directions supported by the Lexin API |
+| Case | API value | Meaning |
+|------|-----------|---------|
+| `.swedishToSpanish` | `to` | The word is Swedish |
+| `.spanishToSwedish` | `from` | The word is Spanish |
+| `.both` | `both` | Either language |
+
+The `dir: String` methods are deprecated.
 
 **API URL pattern:**
 ```
@@ -125,11 +132,11 @@ https://lexin.nada.kth.se/lexin/service?searchinfo=<dir>,swe_spa,<word>&output=J
 ### Data Models
 - All Codable structs must match the Lexin JSON exactly — `CodingKeys` use `UpperCamelCase`
 - `LexinEntry` conforms to `Hashable` and `Identifiable`; keep that for SwiftUI list compatibility
-- `id` in `LexinEntry` uses `UUID().uuidString` as a default — note this is not stable across decodes
+- `id` in `LexinEntry` is the `VariantID`, stable across searches
 
 ### Testing
-- Tests live in `CallDixioTests/CallDixioTests.swift`
-- Current test is a network integration test (hits real Lexin API) — keep it optional or mock the session for CI
+- Tests live in `Tests/CallDixioTests/`; they use `MockURLProtocol` and never hit the network
+- `PublicAPITests.swift` imports without `@testable` to protect the public API
 
 ---
 
@@ -137,14 +144,15 @@ https://lexin.nada.kth.se/lexin/service?searchinfo=<dir>,swe_spa,<word>&output=J
 
 ```
 CallDixio/
-├── Package.swift                          ← library product, iOS 13 / macOS 10.15
+├── Package.swift                          ← library product, iOS 26 / macOS 26
 ├── Sources/
 │   └── CallDixio/
 │       ├── Data.swift                     ← Codable data models for Lexin JSON
-│       └── WordViewModel.swift            ← ObservableObject, fetchPosts(word:dir:)
+│       ├── LexinClient.swift              ← networking, search(word:direction:)
+│       └── WordViewModel.swift            ← @Observable, fetchPosts(word:direction:)
 └── Tests/
     └── CallDixioTests/
-        └── CallDixioTests.swift           ← integration test for fetchPosts
+        └── CallDixioTests.swift           ← view model tests (+ LexinClientTests, PublicAPITests)
 ```
 
 ---

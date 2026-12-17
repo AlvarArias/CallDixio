@@ -70,10 +70,10 @@ import CallDixio
 let viewModel = WordViewModel()
 
 // Swedish → Spanish
-await viewModel.fetchPosts(word: "hund", dir: "swe-spa")
+await viewModel.fetchPosts(word: "hund", direction: .swedishToSpanish)
 
 // Spanish → Swedish
-await viewModel.fetchPosts(word: "perro", dir: "spa-swe")
+await viewModel.fetchPosts(word: "perro", direction: .spanishToSwedish)
 
 for result in viewModel.results {
     print(result.value ?? "")                           // e.g. "hund"
@@ -101,7 +101,7 @@ struct SearchView: View {
         }
         .searchable(text: $query)
         .onSubmit(of: .search) {
-            Task { await viewModel.fetchPosts(word: query, dir: "swe-spa") }
+            Task { await viewModel.fetchPosts(word: query, direction: .swedishToSpanish) }
         }
         .alert("Error", isPresented: .constant(viewModel.error != nil)) {
             Button("OK") { viewModel.error = nil }
@@ -122,14 +122,17 @@ struct SearchView: View {
 |--------|------|-------------|
 | `results` | `[LexinEntry]` | Decoded dictionary entries |
 | `error` | `LexinError?` | Non-nil when the last request failed |
-| `fetchPosts(word:dir:)` | `async` | Performs the lookup and updates `results` |
+| `fetchPosts(word:direction:)` | `async` | Performs the lookup and updates `results` |
 
-**Direction values for `dir`:**
+**`LexinDirection` values:**
 
-| Value | Direction |
-|-------|-----------|
-| `"swe-spa"` | Swedish → Spanish |
-| `"spa-swe"` | Spanish → Swedish |
+| Value | Searched word |
+|-------|---------------|
+| `.swedishToSpanish` | Swedish |
+| `.spanishToSwedish` | Spanish |
+| `.both` | Either |
+
+The `dir: String` methods still work but are deprecated.
 
 ### Response models
 
@@ -140,11 +143,23 @@ Words
     ├── type           — grammatical type (noun, verb…)
     ├── BaseLang
     │   ├── phonetic   — pronunciation (text + audio file, `audioURL` for HTTPS)
-    │   ├── inflection — word forms
-    │   └── meaning    — usage note
+    │   ├── inflection — word forms and their variants
+    │   ├── meaning    — definition (also explanation, usage, graminfo, comment)
+    │   ├── example, idiom       — phrases, linked to TargetLang by id
+    │   ├── compound, derivation — related words, linked by id
+    │   └── alternate, antonym, reference, illustration
     └── TargetLang
         ├── translation — translated word
-        └── synonym     — list of synonyms
+        ├── synonym     — list of synonyms
+        └── explanation, comment, example, idiom, compound, derivation
+```
+
+### `LexinClient`
+
+Use it to search without a view model. `search(word:direction:)` returns the entries or throws `LexinError` (`CancellationError` if the task is cancelled).
+
+```swift
+let entries = try await LexinClient().search(word: "hund", direction: .swedishToSpanish)
 ```
 
 ### `LexinError`
@@ -165,7 +180,8 @@ Words
 Sources/
 └── CallDixio/
     ├── Data.swift          # Codable models + LexinError
-    └── WordViewModel.swift # @Observable fetch logic
+    ├── LexinClient.swift   # Networking and decoding
+    └── WordViewModel.swift # @Observable UI state
 Tests/
 └── CallDixioTests/
 ```
