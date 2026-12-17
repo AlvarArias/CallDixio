@@ -73,7 +73,7 @@ final class CallDixioTests: XCTestCase {
         MockURLProtocol.requestHandler = { _ in (makeResponse(), validJSON) }
         let viewModel = WordViewModel(session: makeMockSession())
 
-        await viewModel.fetchPosts(word: "katt", dir: "to")
+        await viewModel.fetchPosts(word: "katt", direction: .swedishToSpanish)
 
         XCTAssertGreaterThan(viewModel.results.count, 0)
         XCTAssertNil(viewModel.error)
@@ -85,9 +85,9 @@ final class CallDixioTests: XCTestCase {
 
         for body in [noMatchJSON, noUniqueMatchJSON] {
             MockURLProtocol.requestHandler = { _ in (makeResponse(), validJSON) }
-            await viewModel.fetchPosts(word: "katt", dir: "to")
+            await viewModel.fetchPosts(word: "katt", direction: .swedishToSpanish)
             MockURLProtocol.requestHandler = { _ in (makeResponse(), body) }
-            await viewModel.fetchPosts(word: "xyzxyz", dir: "to")
+            await viewModel.fetchPosts(word: "xyzxyz", direction: .swedishToSpanish)
 
             XCTAssertTrue(viewModel.results.isEmpty)
             XCTAssertEqual(viewModel.error, .noMatch)
@@ -99,7 +99,7 @@ final class CallDixioTests: XCTestCase {
         MockURLProtocol.requestHandler = { _ in (makeResponse(statusCode: 500), Data()) }
         let viewModel = WordViewModel(session: makeMockSession())
 
-        await viewModel.fetchPosts(word: "katt", dir: "to")
+        await viewModel.fetchPosts(word: "katt", direction: .swedishToSpanish)
 
         XCTAssertEqual(viewModel.error, .invalidResponse)
     }
@@ -109,7 +109,7 @@ final class CallDixioTests: XCTestCase {
         MockURLProtocol.requestHandler = { _ in (makeResponse(), Data("not json".utf8)) }
         let viewModel = WordViewModel(session: makeMockSession())
 
-        await viewModel.fetchPosts(word: "katt", dir: "to")
+        await viewModel.fetchPosts(word: "katt", direction: .swedishToSpanish)
 
         XCTAssertEqual(viewModel.error, .decodingFailed)
     }
@@ -124,7 +124,7 @@ final class CallDixioTests: XCTestCase {
         }
         let viewModel = WordViewModel(session: makeMockSession())
 
-        await viewModel.fetchPosts(word: " gå,a&b# ", dir: "to")
+        await viewModel.fetchPosts(word: " gå,a&b# ", direction: .swedishToSpanish)
 
         XCTAssertNil(viewModel.error)
         XCTAssertEqual(viewModel.results.count, 1)
@@ -138,9 +138,9 @@ final class CallDixioTests: XCTestCase {
         }
         let viewModel = WordViewModel(session: makeMockSession())
 
-        let older = Task { await viewModel.fetchPosts(word: "slow", dir: "to") }
+        let older = Task { await viewModel.fetchPosts(word: "slow", direction: .swedishToSpanish) }
         try await Task.sleep(for: .milliseconds(50))
-        await viewModel.fetchPosts(word: "katt", dir: "to")
+        await viewModel.fetchPosts(word: "katt", direction: .swedishToSpanish)
         await older.value
 
         XCTAssertEqual(viewModel.results.count, 1)
@@ -152,7 +152,7 @@ final class CallDixioTests: XCTestCase {
         MockURLProtocol.requestHandler = { _ in throw URLError(.cancelled) }
         let viewModel = WordViewModel(session: makeMockSession())
 
-        await viewModel.fetchPosts(word: "katt", dir: "to")
+        await viewModel.fetchPosts(word: "katt", direction: .swedishToSpanish)
 
         XCTAssertNil(viewModel.error)
     }
