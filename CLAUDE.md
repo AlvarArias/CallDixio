@@ -14,7 +14,7 @@ Swift Package Library that wraps the [Lexin](http://lexin.nada.kth.se) dictionar
 **Platforms:** iOS 26+, macOS 26+  
 **Swift tools version:** 6.0  
 **Swift language mode:** 6 (strict concurrency: complete)  
-**External APIs:** Lexin API (KTH) — `http://lexin.nada.kth.se/lexin/service`
+**External APIs:** Lexin API (KTH) — `https://lexin.nada.kth.se/lexin/service`
 
 ---
 
@@ -36,15 +36,15 @@ View (host app)
   └── WordViewModel (@Published results)
         └── fetchPosts(word:dir:)
               └── URLSession.dataTask → Lexin API
-                    └── JSONDecoder → Words → [Result] → @Published results
+                    └── JSONDecoder → LexinResponse → [LexinEntry] → results
 ```
 
 ### Data Model (`Data.swift`)
 
 | Struct | Role |
 |--------|------|
-| `Words` | Root response — `status`, `wordbase`, `result: [Result]` |
-| `Result` | One dictionary entry — `value`, `type`, `variantID`, `baseLang`, `targetLang` |
+| `LexinResponse` | Root response (internal) — `status`, `result: [LexinEntry]?` |
+| `LexinEntry` | One dictionary entry — `value`, `type`, `variantID`, `baseLang`, `targetLang` |
 | `BaseLang` | Source language data — `phonetic`, `inflection`, `meaning`, `illustration`, `comment` |
 | `TargetLang` | Target language data — `translation`, `synonym`, `comment` |
 | `Phonetic` | Audio file path + phonetic transcription |
@@ -58,7 +58,7 @@ All `CodingKeys` use `UpperCamelCase` to match the Lexin JSON schema.
 `@Observable @MainActor final class WordViewModel` exposes:
 
 ```swift
-var results: [Result]    // populated after a successful fetch
+var results: [LexinEntry] // populated after a successful fetch
 var error: LexinError?   // nil on success, typed error on failure
 
 init(session: URLSession = .shared)               // injectable for testing
@@ -71,7 +71,8 @@ func fetchPosts(word: String, dir: String) async  // triggers a Lexin API call
 |------|-------|
 | `.invalidURL` | La URL construida no es válida |
 | `.invalidResponse` | HTTP status != 200 |
-| `.noMatch` | JSON vacío o fallo al decodificar |
+| `.noMatch` | Sin coincidencias o palabra vacía |
+| `.decodingFailed` | La respuesta no tiene el formato esperado |
 | `.networkError(String)` | Error de red inesperado |
 
 Call from views using `Task { }` or `.task { }`:
@@ -90,7 +91,7 @@ Button("Buscar") {
 
 **API URL pattern:**
 ```
-http://lexin.nada.kth.se/lexin/service?searchinfo=<dir>,swe_spa,<word>&output=JSON
+https://lexin.nada.kth.se/lexin/service?searchinfo=<dir>,swe_spa,<word>&output=JSON
 ```
 
 ---
@@ -119,12 +120,12 @@ http://lexin.nada.kth.se/lexin/service?searchinfo=<dir>,swe_spa,<word>&output=JS
 
 ### Error Handling
 - Nunca usar `fatalError` para errores recuperables
-- Errores se propagan via `errorMessage: String` en el ViewModel (observable directamente por las vistas)
+- Errores se propagan via `error: LexinError?` en el ViewModel (observable directamente por las vistas)
 
 ### Data Models
 - All Codable structs must match the Lexin JSON exactly — `CodingKeys` use `UpperCamelCase`
-- `Result` conforms to `Hashable` and `Identifiable`; keep that for SwiftUI list compatibility
-- `id` in `Result` uses `UUID().uuidString` as a default — note this is not stable across decodes
+- `LexinEntry` conforms to `Hashable` and `Identifiable`; keep that for SwiftUI list compatibility
+- `id` in `LexinEntry` uses `UUID().uuidString` as a default — note this is not stable across decodes
 
 ### Testing
 - Tests live in `CallDixioTests/CallDixioTests.swift`

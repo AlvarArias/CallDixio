@@ -30,7 +30,7 @@ Used by [DiccionarioApp](https://github.com/AlvarArias/DiccionarioApp).
 | Swift       | 6.0            |
 | iOS         | 26+            |
 | macOS       | 26+            |
-| Xcode       | 16+            |
+| Xcode       | 26+            |
 
 ---
 
@@ -120,7 +120,7 @@ struct SearchView: View {
 
 | Member | Type | Description |
 |--------|------|-------------|
-| `results` | `[Result]` | Decoded dictionary entries |
+| `results` | `[LexinEntry]` | Decoded dictionary entries |
 | `error` | `LexinError?` | Non-nil when the last request failed |
 | `fetchPosts(word:dir:)` | `async` | Performs the lookup and updates `results` |
 
@@ -135,11 +135,11 @@ struct SearchView: View {
 
 ```
 Words
-└── [Result]
+└── [LexinEntry]
     ├── value          — the word as entered
     ├── type           — grammatical type (noun, verb…)
     ├── BaseLang
-    │   ├── phonetic   — pronunciation (text + audio file)
+    │   ├── phonetic   — pronunciation (text + audio file, `audioURL` for HTTPS)
     │   ├── inflection — word forms
     │   └── meaning    — usage note
     └── TargetLang
@@ -154,6 +154,7 @@ Words
 | `.invalidURL` | The constructed URL was malformed |
 | `.invalidResponse` | Server returned a non-200 status |
 | `.noMatch` | Query returned zero results |
+| `.decodingFailed` | The response did not have the expected format |
 | `.networkError(String)` | Underlying network failure |
 
 ---

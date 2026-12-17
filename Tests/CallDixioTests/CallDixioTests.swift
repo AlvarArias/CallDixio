@@ -17,9 +17,13 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
         }
         do {
             let (response, data) = try handler(request)
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: data)
-            client?.urlProtocolDidFinishLoading(self)
+            let delay: Duration = request.url!.absoluteString.contains("slow") ? .milliseconds(300) : .zero
+            Task {
+                try? await Task.sleep(for: delay)
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: data)
+                client?.urlProtocolDidFinishLoading(self)
+            }
         } catch {
             client?.urlProtocol(self, didFailWithError: error)
         }
@@ -38,8 +42,8 @@ private func makeMockSession() -> URLSession {
 
 private let validJSON = """
 {
-  "Status": "ok",
-  "Wordbase": "swe_spa",
+  "Status": "found",
+  "Wordbase": "LSL3",
   "Result": [
     {
       "Value": "katt",
@@ -52,9 +56,9 @@ private let validJSON = """
 }
 """.data(using: .utf8)!
 
-private let emptyJSON = """
-{ "Status": "ok", "Wordbase": "swe_spa", "Result": [] }
-""".data(using: .utf8)!
+// Real responses from the API when there is no match: no `Result` key.
+private let noMatchJSON = Data(#"{ "Status": "no matching" }"#.utf8)
+private let noUniqueMatchJSON = Data(#"{ "Status": "no unique matching", "Wordbase": "LSL3" }"#.utf8)
 
 private func makeResponse(statusCode: Int = 200) -> HTTPURLResponse {
     HTTPURLResponse(url: URL(string: "http://example.com")!, statusCode: statusCode, httpVersion: nil, headerFields: nil)!
@@ -76,14 +80,18 @@ final class CallDixioTests: XCTestCase {
     }
 
     @MainActor
-    func testFetchPostsEmptyResultSetsNoMatch() async throws {
-        MockURLProtocol.requestHandler = { _ in (makeResponse(), emptyJSON) }
+    func testNoMatchClearsPreviousResults() async throws {
         let viewModel = WordViewModel(session: makeMockSession())
 
-        await viewModel.fetchPosts(word: "xyzxyz", dir: "to")
+        for body in [noMatchJSON, noUniqueMatchJSON] {
+            MockURLProtocol.requestHandler = { _ in (makeResponse(), validJSON) }
+            await viewModel.fetchPosts(word: "katt", dir: "to")
+            MockURLProtocol.requestHandler = { _ in (makeResponse(), body) }
+            await viewModel.fetchPosts(word: "xyzxyz", dir: "to")
 
-        XCTAssertTrue(viewModel.results.isEmpty)
-        XCTAssertEqual(viewModel.error, .noMatch)
+            XCTAssertTrue(viewModel.results.isEmpty)
+            XCTAssertEqual(viewModel.error, .noMatch)
+        }
     }
 
     @MainActor
@@ -97,12 +105,61 @@ final class CallDixioTests: XCTestCase {
     }
 
     @MainActor
-    func testFetchPostsMalformedJSONSetsNoMatch() async throws {
+    func testFetchPostsMalformedJSONSetsDecodingFailed() async throws {
         MockURLProtocol.requestHandler = { _ in (makeResponse(), Data("not json".utf8)) }
         let viewModel = WordViewModel(session: makeMockSession())
 
         await viewModel.fetchPosts(word: "katt", dir: "to")
 
-        XCTAssertEqual(viewModel.error, .noMatch)
+        XCTAssertEqual(viewModel.error, .decodingFailed)
+    }
+
+    @MainActor
+    func testURLUsesHTTPSAndEncodesWord() async throws {
+        MockURLProtocol.requestHandler = { request in
+            let url = request.url!.absoluteString
+            let expected = "https://lexin.nada.kth.se/lexin/service?searchinfo=to,swe_spa,g%C3%A5%20a%26b%23&output=JSON"
+            guard url == expected else { throw URLError(.badURL) }
+            return (makeResponse(), validJSON)
+        }
+        let viewModel = WordViewModel(session: makeMockSession())
+
+        await viewModel.fetchPosts(word: " gå,a&b# ", dir: "to")
+
+        XCTAssertNil(viewModel.error)
+        XCTAssertEqual(viewModel.results.count, 1)
+    }
+
+    @MainActor
+    func testOlderResponseDoesNotOverwriteNewerOne() async throws {
+        MockURLProtocol.requestHandler = { request in
+            let isSlow = request.url!.absoluteString.contains("slow")
+            return (makeResponse(), isSlow ? noMatchJSON : validJSON)
+        }
+        let viewModel = WordViewModel(session: makeMockSession())
+
+        let older = Task { await viewModel.fetchPosts(word: "slow", dir: "to") }
+        try await Task.sleep(for: .milliseconds(50))
+        await viewModel.fetchPosts(word: "katt", dir: "to")
+        await older.value
+
+        XCTAssertEqual(viewModel.results.count, 1)
+        XCTAssertNil(viewModel.error)
+    }
+
+    @MainActor
+    func testCancelledSearchIsNotAnError() async throws {
+        MockURLProtocol.requestHandler = { _ in throw URLError(.cancelled) }
+        let viewModel = WordViewModel(session: makeMockSession())
+
+        await viewModel.fetchPosts(word: "katt", dir: "to")
+
+        XCTAssertNil(viewModel.error)
+    }
+
+    func testAudioURLIsUpgradedToHTTPS() {
+        let phonetic = Phonetic(file: "http://lexin.nada.kth.se/sound/v2/205567_1.mp3", content: nil)
+
+        XCTAssertEqual(phonetic.audioURL?.absoluteString, "https://lexin.nada.kth.se/sound/v2/205567_1.mp3")
     }
 }
