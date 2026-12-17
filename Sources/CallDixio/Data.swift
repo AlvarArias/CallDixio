@@ -7,30 +7,30 @@
 
 import Foundation
 
-// MARK: - Words
-struct Words: Codable {
-    
-    let status, wordbase: String
-    let result: [Result]
+// MARK: - Response
+/// Root of a Lexin response. When nothing matches, the API only sends `Status`.
+struct LexinResponse: Decodable {
+
+    let status: String
+    let result: [LexinEntry]?
 
     enum CodingKeys: String, CodingKey {
         case status = "Status"
-        case wordbase = "Wordbase"
         case result = "Result"
     }
 }
 
-// MARK: - Result
-struct Result: Hashable, Identifiable, Codable {
+// MARK: - LexinEntry
+public struct LexinEntry: Hashable, Identifiable, Codable, Sendable {
     
-    var id: String = UUID().uuidString
+    public var id: String = UUID().uuidString
    
-    let variantID: String?
-    let value : String?
-    let type: String?
+    public let variantID: String?
+    public let value : String?
+    public let type: String?
 
-    let baseLang: BaseLang?
-    let targetLang: TargetLang?
+    public let baseLang: BaseLang?
+    public let targetLang: TargetLang?
   
     enum CodingKeys: String, CodingKey {
             case value = "Value"
@@ -39,20 +39,15 @@ struct Result: Hashable, Identifiable, Codable {
             case baseLang = "BaseLang"
             case targetLang = "TargetLang"
         }
-   
-    
-    
-
-    
 }
 
 // MARK: - BaseLang
-struct BaseLang: Hashable, Codable {
-    let phonetic: Phonetic?
-    let inflection: [Inflection]?
-    let meaning: String?
-    let illustration: [Illustration]?
-    let comment: String?
+public struct BaseLang: Hashable, Codable, Sendable {
+    public let phonetic: Phonetic?
+    public let inflection: [Inflection]?
+    public let meaning: String?
+    public let illustration: [Illustration]?
+    public let comment: String?
 
     enum CodingKeys: String, CodingKey {
         case phonetic = "Phonetic"
@@ -64,9 +59,9 @@ struct BaseLang: Hashable, Codable {
 }
 
 // MARK: - Illustration
-struct Illustration: Hashable, Codable {
-    let type: String?
-    let value: String?
+public struct Illustration: Hashable, Codable, Sendable {
+    public let type: String?
+    public let value: String?
 
     enum CodingKeys: String, CodingKey {
         case type = "Type"
@@ -75,8 +70,8 @@ struct Illustration: Hashable, Codable {
 }
 
 // MARK: - Inflection
-struct Inflection: Hashable, Codable {
-    let content: String?
+public struct Inflection: Hashable, Codable, Sendable {
+    public let content: String?
 
     enum CodingKeys: String, CodingKey {
         case content = "Content"
@@ -84,21 +79,28 @@ struct Inflection: Hashable, Codable {
 }
 
 // MARK: - Phonetic
-struct Phonetic: Hashable, Codable {
-    let file: String?
-    let content: String?
+public struct Phonetic: Hashable, Codable, Sendable {
+    public let file: String?
+    public let content: String?
 
     enum CodingKeys: String, CodingKey {
         case file = "File"
         case content = "Content"
     }
+
+    /// Audio URL over HTTPS. Lexin sends `http` links, which ATS blocks by default.
+    public var audioURL: URL? {
+        guard let file, var components = URLComponents(string: file) else { return nil }
+        if components.scheme == "http" { components.scheme = "https" }
+        return components.url
+    }
 }
 
 // MARK: - TargetLang
-struct TargetLang: Hashable, Codable {
-    let translation: String?
-    let synonym: [String]?
-    let comment: String?
+public struct TargetLang: Hashable, Codable, Sendable {
+    public let translation: String?
+    public let synonym: [String]?
+    public let comment: String?
 
     enum CodingKeys: String, CodingKey {
         case translation = "Translation"
@@ -108,10 +110,11 @@ struct TargetLang: Hashable, Codable {
 }
 
 // MARK: - LexinError
-public enum LexinError: Error, Equatable {
+public enum LexinError: Error, Equatable, Sendable {
     case invalidURL
     case invalidResponse
     case noMatch
+    case decodingFailed
     case networkError(String)
 }
 
